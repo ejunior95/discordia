@@ -4,6 +4,14 @@ services:
     image: discordia-api
     ports:
       - "3000:3000"
+    # Atenção: sem NODE_ENV=production no .env o TypeORM roda com synchronize ligado.
+    # Não aponte o .env local para o banco de produção.
     env_file:
       - .env
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3

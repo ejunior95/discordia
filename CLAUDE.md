@@ -6,7 +6,7 @@ API da arena de IAs: chat competitivo, jogos com IA, sessões, histórico, round
 
 - NestJS 11 e TypeScript, com `strictNullChecks` mas sem `strict` e sem `noImplicitAny`. Alias `src/*`.
 - TypeORM 0.3 sobre MongoDB Atlas. O host do cluster está fixo em `src/app.module.ts`; `synchronize` fica ligado fora de `NODE_ENV=production`.
-- Node 22, definido só no `Dockerfile`, e pnpm 11 (`packageManager`).
+- Node 22, definido só no `Dockerfile`, e pnpm 11 (`packageManager`; o `Dockerfile` instala a mesma versão fixa, então atualize os dois juntos).
 - Prettier com `singleQuote` e `trailingComma: all`. ESLint com `recommendedTypeChecked`; `no-explicit-any` desligado.
 
 ## Comandos e validação
@@ -23,6 +23,7 @@ pnpm run test -- src/utils/gamePromptBuilders.spec.ts   # um spec específico
 - O pnpm 11 roda um `install` de checagem antes de todo `pnpm run` ou `pnpm exec`. Ele exige um valor `true` ou `false` para cada pacote em `allowBuilds` (`pnpm-workspace.yaml`).
   - Ao adicionar uma dependência com script de instalação, inclua o pacote nessa lista.
   - Se aparecer `ERR_PNPM_IGNORED_BUILDS`, falta essa entrada.
+  - O `Dockerfile` copia o `pnpm-workspace.yaml` junto com `package.json` e `pnpm-lock.yaml` **antes** do `pnpm install`. Sem ele, o build no Railway falha com esse mesmo erro.
 - Specs reais, que passam: `src/utils/gamePromptBuilders.spec.ts`, `src/modules/tts/voice-pool.spec.ts` e `src/modules/deepseek/deepseek.service.spec.ts`.
 - Os outros `*.spec.ts` são boilerplate do Nest CLI sem mocks e falham na injeção de dependências, então `pnpm run test` sem filtro falha. Ao mexer em regra de negócio, crie ou atualize um spec focado com dependências mockadas.
 - `pnpm run test:e2e` não serve como validação: exige Atlas e todas as chaves reais e testa `GET /`, rota que não existe.
@@ -89,6 +90,23 @@ As regras detalhadas de controllers, créditos, orquestração de IA, prompts de
 - O JWT expira em 1 dia, mas o cookie tem `maxAge` de 7 dias.
 - Arquivos grandes: `stats.service.ts` (~740 linhas), `gamePromptBuilders.ts` (~720) e `app.service.ts` (~650). Extraia funções em vez de aumentá-los.
 
-## Docker
+## Docker e produção (Railway)
 
-`docker-compose up --build` sobe só a API na porta 3000, lendo o `.env`. Não há Mongo local: o banco é sempre o Atlas.
+- O `Dockerfile` é multi-stage:
+  - `base`: `node:22-alpine`, pnpm fixo e `CI=true`;
+  - `builder`: install, `nest build` e `pnpm prune --prod`;
+  - `runner`: só `dist`, `node_modules` e `package.json`, rodando como o usuário `node`.
+- O `.dockerignore` deixa de fora `.env`, `node_modules`, `dist`, `.git`, `.claude`, `test` e `*.md`. Arquivo que precise existir em runtime fora de `dist/` exige mudar o `Dockerfile` e o `.dockerignore`.
+- Dependência com binário nativo precisa ter build para `linux-x64-musl` (Alpine). O `@sentry/profiling-node` tem.
+- O `railway.json` fixa o builder `DOCKERFILE`, o healthcheck em `GET /health` e o restart `ON_FAILURE`.
+  - O `/health` fica em `app.controller.ts`, não consulta o Mongo e usa `@SkipThrottle({ short: true, medium: true })`.
+  - O `@SkipThrottle()` sem argumento não funciona aqui, porque os throttlers têm nome. Isso vale para qualquer rota que precise ficar fora do rate limit.
+- O `main.ts` usa `trust proxy` 1 (o proxy do Railway), para o `ThrottlerGuard` contar por IP do cliente, e `enableShutdownHooks()` para o SIGTERM do deploy. Se a Cloudflare passar a fazer proxy da API (nuvem laranja), o número de saltos muda.
+- O Railway injeta `PORT`. O `Dockerfile` não fixa a porta e o `main.ts` usa 3000 por padrão. Em produção, as variáveis ficam no painel do Railway, com `NODE_ENV=production`.
+- MongoDB Atlas M0 (gratuito):
+  - o Network Access precisa liberar `0.0.0.0/0`, porque o IP de saída do Railway não é fixo;
+  - o tier tem limite de conexões e de armazenamento. Evite polling no banco e checagens frequentes.
+- Local:
+  - `docker compose up --build` sobe só a API na porta 3000, lendo o `.env`, com healthcheck. Não há Mongo local: o banco é sempre o Atlas.
+  - Sem `NODE_ENV=production`, o `synchronize` do TypeORM fica ligado, então não aponte o `.env` local para o banco de produção.
+  - Use o `docker compose`, não o `docker run --env-file`: o segundo não remove as aspas dos valores e a autenticação no Atlas falha.

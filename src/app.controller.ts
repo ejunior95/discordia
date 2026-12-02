@@ -17,6 +17,7 @@ import {
 import { AppService } from './app.service';
 import { Request, Response } from 'express';
 import { AuthGuard } from '@nestjs/passport';
+import { SkipThrottle } from '@nestjs/throttler';
 import { IA_Agent } from './entities/agent.entity';
 import { CreateAgentDto, UpdateAgentDto } from './dtos/create-agent.dto';
 import { UserResponseDto } from './modules/users/dtos/response-user.dto';
@@ -45,6 +46,8 @@ export class AppController {
     private readonly orchestratorService: OrchestratorService,
   ) {}
 
+  // Healthcheck do Railway (railway.json) e do docker-compose: fora do rate limit
+  @SkipThrottle({ short: true, medium: true })
   @Get('/health')
   healthCheck(@Res() res: Response) {
     const uptimeInSeconds = process.uptime();

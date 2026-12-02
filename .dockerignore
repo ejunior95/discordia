@@ -1,0 +1,22 @@
+# Dependências e build locais (o container instala e compila do zero)
+node_modules
+dist
+coverage
+
+# Segredos: em produção as variáveis vêm do painel do Railway
+.env
+.env.*
+!.exemplo.env
+
+# Nada disso entra na imagem
+.git
+.gitignore
+.claude
+.vscode
+test
+*.md
+*.log
+Dockerfile
+.dockerignore
+docker-compose.yml
+railway.json
