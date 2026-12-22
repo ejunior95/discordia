@@ -1,21 +1,17 @@
-version: '1.0'
-
 services:
-  backend:
-    container_name: discordia-backend
-    build:
-      context: .
-      dockerfile: Dockerfile
-    restart: always
+  api:
+    build: .
+    image: discordia-api
+    ports:
+      - "3000:3000"
+    # Atenção: sem NODE_ENV=production no .env o TypeORM roda com synchronize ligado.
+    # Não aponte o .env local para o banco de produção.
     env_file:
       - .env
-    ports:
-      - '3000:3000'
-    environment:
-      - NODE_ENV=production
-    networks:
-      - discordia-net
-
-networks:
-  discordia-net:
-    driver: bridge
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3

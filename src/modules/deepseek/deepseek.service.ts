@@ -1,123 +1,127 @@
-import { HttpService } from '@nestjs/axios';
-import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
+import OpenAI from 'openai';
+import {
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { InjectRepository } from '@nestjs/typeorm';
-import { lastValueFrom } from 'rxjs';
-import { IA_Agent } from 'src/entities/agent.entity';
-import { History } from 'src/entities/history.entity';
-import { dynamicTemperature, getCustomContent } from 'src/utils/getCustomContent';
-import { MongoRepository } from 'typeorm';
+import { ChatCompletionMessageParam } from 'openai/resources/chat';
+import {
+  dynamicMaxTokens,
+  dynamicTemperature,
+  getCustomContent,
+} from 'src/utils/getCustomContent';
+import { ChatContext } from 'src/shared/global.service';
+
+const HANGMAN_CONTEXTS: ChatContext[] = ['hangman-chooser', 'hangman-guesser'];
 
 @Injectable()
 export class DeepseekService {
   private readonly logger = new Logger(DeepseekService.name);
-  private readonly baseURL: string;
-  private readonly apiKey: string;
-  private customContent: string;
+  private readonly aiInstance: OpenAI;
+  private readonly model: string;
 
-  constructor(
-    @InjectRepository(IA_Agent)
-    private readonly agentRepository: MongoRepository<IA_Agent>,
-    @InjectRepository(History)
-    private readonly historyRepository: MongoRepository<History>,
-    private readonly httpService: HttpService,
-    private readonly configService: ConfigService,
-  ) {
-    this.apiKey = this.configService.get<string>('DEEPSEEK_API_KEY') ?? '';
-    this.baseURL = this.configService.get<string>('DEEPSEEK_API_BASE_URL') ?? '';
-    if (!this.apiKey) {
+  constructor(private readonly configService: ConfigService) {
+    const apiKey = this.configService.get<string>('DEEPSEEK_API_KEY');
+    const baseURL =
+      this.configService.get<string>('DEEPSEEK_API_BASE_URL') ??
+      'https://api.deepseek.com/v1';
+
+    if (!apiKey) {
       this.logger.error('DEEPSEEK_API_KEY não configurada');
       throw new Error('Configuração da API Deepseek ausente.');
     }
+
+    this.aiInstance = new OpenAI({ apiKey, baseURL });
+    this.model =
+      this.configService.get<string>('DEEPSEEK_MODEL') ?? 'deepseek-v4-flash';
+  }
+
+  getModelName(): string {
+    return this.model;
   }
 
   async execute(
-    context: "chat" | "chess" | "hangman-chooser" | "hangman-guesser" | "jokenpo" | "rpg" | "rap-battle", 
-    question: string, 
-    history: { role: "user" | "assistant"; content: string; }[]): Promise<{ response: string }> {
-    this.customContent = getCustomContent(context, 'deepseek');
-    if (!this.baseURL || !this.apiKey) {
-      console.error('Deepseek config ausente:', { baseURL: this.baseURL, apiKey: this.apiKey });
-      throw new InternalServerErrorException('Configuração da API Deepseek ausente.');
-    }
-
+    context: ChatContext,
+    question: string,
+    history: { role: 'user' | 'assistant'; content: string }[],
+  ): Promise<{ response: string }> {
     try {
-      const messages = [
-        { role: 'system', content: this.customContent },
+      const systemPrompt = getCustomContent(context, 'deepseek');
+      const messages: ChatCompletionMessageParam[] = [
+        { role: 'system', content: systemPrompt },
         ...history,
         { role: 'user', content: question },
       ];
 
-      const response = await lastValueFrom(
-        this.httpService.post(
-          `${this.baseURL}/chat/completions`,
-          {
-            model: 'deepseek-chat',
-            messages,
-            max_tokens: 100,
-            temperature: dynamicTemperature[context],
-          },
-          {
-            headers: {
-              Authorization: `Bearer ${this.apiKey}`,
-              'Content-Type': 'application/json',
-              Accept: 'application/json'
-            }
-          }
-        )
-      );
+      const response = await this.aiInstance.chat.completions.create({
+        model: this.model,
+        messages,
+        max_tokens: dynamicMaxTokens[context],
+        temperature: dynamicTemperature[context],
+      });
 
-      const answer = response.data?.choices?.[0]?.message?.content ||
-                     response.data?.result?.text ||
-                     response.data?.text;
+      const choice = response.choices[0];
+      if (choice?.finish_reason && choice.finish_reason !== 'stop') {
+        this.logger.warn(
+          `Resposta da Deepseek finalizada com ${choice.finish_reason}`,
+        );
+      }
+
+      let answer = choice?.message?.content;
+      if (!answer && choice?.finish_reason === 'length') {
+        const isHangman = HANGMAN_CONTEXTS.includes(context);
+        const baseMax = dynamicMaxTokens[context];
+        // Para hangman, basta um teto pequeno; para demais (rap-battle, rpg, chat)
+        // dobramos o limite para dar margem ao modelo terminar a resposta.
+        const retryMaxTokens = isHangman
+          ? Math.max(baseMax, 256)
+          : Math.min(Math.max(baseMax * 2, 1024), 4096);
+
+        const retryHintByContext: Partial<Record<ChatContext, string>> = {
+          'hangman-chooser':
+            'Tente novamente. Responda somente com UMA palavra em MAIÚSCULAS, sem acentos, espaços ou explicações.',
+          'hangman-guesser':
+            'Tente novamente. Responda somente com UMA letra maiúscula de A a Z, sem explicações.',
+        };
+        const retryHint =
+          retryHintByContext[context] ??
+          'Sua resposta anterior veio vazia por limite de tokens. Reenvie a resposta agora, completa e direta, sem preâmbulos.';
+
+        this.logger.warn(
+          `Resposta da Deepseek veio vazia por limite (context=${context}); tentando novamente com max_tokens=${retryMaxTokens}.`,
+        );
+
+        const retryResponse = await this.aiInstance.chat.completions.create({
+          model: this.model,
+          messages: [...messages, { role: 'user', content: retryHint }],
+          max_tokens: retryMaxTokens,
+          temperature: isHangman ? 0.2 : dynamicTemperature[context],
+        });
+
+        const retryChoice = retryResponse.choices[0];
+        if (
+          retryChoice?.finish_reason &&
+          retryChoice.finish_reason !== 'stop'
+        ) {
+          this.logger.warn(
+            `Retry da Deepseek finalizado com ${retryChoice.finish_reason}`,
+          );
+        }
+        answer = retryChoice?.message?.content;
+      }
 
       if (!answer) {
-        console.warn('Resposta da Deepseek veio sem conteúdo:', response.data);
+        this.logger.warn('Resposta da Deepseek veio sem conteúdo');
         throw new InternalServerErrorException('Resposta vazia da Deepseek.');
       }
 
       return { response: answer };
     } catch (error) {
-      console.error('Erro na chamada Deepseek:', {
-        status: error.response?.status,
-        data: error.response?.data,
-        message: error.message
-      });
-      throw new InternalServerErrorException('Erro na requisição para o Deepseek.');
+      this.logger.error('Erro na chamada Deepseek', error as Error);
+      throw new InternalServerErrorException(
+        'Erro na requisição para o Deepseek.',
+      );
     }
-  }
-  
-  async getRecentHistory(userId: string, limit: number) {
-    const messages = await this.historyRepository.find({
-      where: { user_id: userId },
-      order: { created_at: 'DESC' },
-      take: limit,
-    });
-
-    return messages.reverse().map(msg => ({ role: msg.role, content: msg.content }));
-  }
-  
-  async addHistory(
-    context:  "chat" | "chess" | "hangman-chooser" | "hangman-guesser" | "jokenpo" | "rpg" | "rap-battle",
-    userId: string, 
-    role: 'user' | 'assistant', 
-    content: string, 
-    agentName?: string
-  ) {
-    const agentId = agentName ? await this.getAgentIdByName(agentName) : undefined;
-    const message = this.historyRepository.create({
-      user_id: userId,
-      role,
-      context,
-      content,
-      agent_id: agentId,
-    });
-    await this.historyRepository.save(message);
-  }
-
-  async getAgentIdByName(name: string): Promise<string> {
-    const agent = await this.agentRepository.findOne({ where: { name } });
-    if (!agent) throw new Error(`Agente ${name} não encontrado`);
-    return agent._id.toString();
   }
 }

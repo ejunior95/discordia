@@ -1,33 +1,31 @@
-# Etapa de build
-FROM node:22.0.0 AS builder
+# syntax=docker/dockerfile:1
 
-# Define o diretório de trabalho
+# --- Base: Node + pnpm fixo ---
+FROM node:22-alpine AS base
 WORKDIR /app
-# Copia os arquivos do projeto
+ENV CI=true
+# Mesma versão do campo packageManager do package.json
+RUN npm i -g pnpm@11.1.2
+
+# --- Build: instala tudo, compila e remove as devDependencies ---
+FROM base AS builder
+# pnpm-workspace.yaml precisa entrar antes do install: ele tem o allowBuilds,
+# sem o qual o pnpm 11 falha com ERR_PNPM_IGNORED_BUILDS
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
 COPY . .
-# Instala o pnpm globalmente
-RUN npm i -g pnpm
-# Instala dependências
-RUN pnpm install
-# Compila o projeto NestJS
-RUN pnpm build
+RUN pnpm build && pnpm prune --prod
 
-# Etapa final
-FROM builder
-
+# --- Runtime: só o necessário, sem pnpm e sem root ---
+FROM node:22-alpine AS runner
 WORKDIR /app
+ENV NODE_ENV=production
+# PORT não é fixado aqui: o Railway injeta o seu e o main.ts usa 3000 por padrão
 
-# Copia apenas os arquivos necessários da build anterior
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./
-COPY --from=builder /app/pnpm-lock.yaml ./
+COPY --from=builder --chown=node:node /app/package.json ./
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/dist ./dist
 
-# Expõe a porta usada no Nest
+USER node
 EXPOSE 3000
-
-# Define a variável de ambiente da porta
-ENV PORT=3000
-
-# Comando para iniciar a aplicação
 CMD ["node", "dist/main"]

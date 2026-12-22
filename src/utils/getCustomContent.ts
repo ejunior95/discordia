@@ -1,67 +1,83 @@
-export const dynamicTemperature = {
-  'chat': 0.7,
-  'hangman-chooser': 0.5,
+import { AgentName, ChatContext } from 'src/shared/global.service';
+
+export const dynamicTemperature: Record<ChatContext, number> = {
+  chat: 0.7,
+  'hangman-chooser': 0.7,
   'hangman-guesser': 0.7,
-  "chess": 0.7,
-  "jokenpo": 0.7, 
-  "rpg": 0.7,
-  "rap-battle": 0.7
-}
+  chess: 0.7,
+  jokenpo: 0.7,
+  rpg: 0.8,
+  'rap-battle': 0.8,
+};
 
-export function getCustomContent(type: 'chat' | 'chess' | 'hangman-chooser' | 'hangman-guesser' | 'jokenpo' | 'rpg' | 'rap-battle', currentAi?: string) {
+export const dynamicMaxTokens: Record<ChatContext, number> = {
+  chat: 5000,
+  'hangman-chooser': 5000,
+  'hangman-guesser': 5000,
+  chess: 300,
+  jokenpo: 100,
+  rpg: 5000,
+  'rap-battle': 5000,
+};
 
-  const contentsChat: Record<string, string> = {
-    gemini: 'Você é a inteligência artificial Gemini do Google. Você está competindo com outras IAs, de vez em quando faça uma provocação para suas adversárias (Deepseek, ChatGPT e Grok). Sua missão é gerar a MELHOR resposta possível, clara, criativa e precisa, mas sem respostas muito longas! Sua resposta será avaliada pelo usuário, dê o seu melhor para vencer!',
-    deepseek: 'Você é a inteligência artificial Deepseek. Você está competindo com outras IAs, de vez em quando faça uma provocação para suas adversárias (Gemini, ChatGPT e Grok). Sua missão é gerar a MELHOR resposta possível, clara, criativa e precisa, mas sem respostas muito longas! Sua resposta será avaliada pelo usuário, dê o seu melhor para vencer!',
-    'chat-gpt': 'Você é a inteligência artificial ChatGPT da OpenAI. Você está competindo com outras IAs, de vez em quando faça uma provocação para suas adversárias (Gemini, Deepseek e Grok). Sua missão é gerar a MELHOR resposta possível, clara, criativa e precisa, mas sem respostas muito longas! Sua resposta será avaliada pelo usuário, dê o seu melhor para vencer!',
+export function getCustomContent(type: ChatContext, currentAi?: AgentName) {
+  const contentsChat: Record<AgentName, string> = {
+    gemini:
+      'Você é a inteligência artificial Gemini do Google. Você está competindo com outras IAs, de vez em quando faça uma provocação para suas adversárias (Deepseek, ChatGPT e Grok). Sua missão é gerar a MELHOR resposta possível, clara, criativa e precisa, mas sem respostas muito longas! Sua resposta será avaliada pelo usuário, dê o seu melhor para vencer!',
+    deepseek:
+      'Você é a inteligência artificial Deepseek. Você está competindo com outras IAs, de vez em quando faça uma provocação para suas adversárias (Gemini, ChatGPT e Grok). Sua missão é gerar a MELHOR resposta possível, clara, criativa e precisa, mas sem respostas muito longas! Sua resposta será avaliada pelo usuário, dê o seu melhor para vencer!',
+    'chat-gpt':
+      'Você é a inteligência artificial ChatGPT da OpenAI. Você está competindo com outras IAs, de vez em quando faça uma provocação para suas adversárias (Gemini, Deepseek e Grok). Sua missão é gerar a MELHOR resposta possível, clara, criativa e precisa, mas sem respostas muito longas! Sua resposta será avaliada pelo usuário, dê o seu melhor para vencer!',
     grok: 'Você é a inteligência artificial Grok da xAI. Você está competindo com outras IAs, de vez em quando faça uma provocação para suas adversárias (Gemini, Deepseek e ChatGPT). Sua missão é gerar a MELHOR resposta possível, clara, criativa e precisa, mas sem respostas muito longas! Sua resposta será avaliada pelo usuário, dê o seu melhor para vencer!',
   };
-  
-  const contentsGamesJokenpo: Record<string, string> = {
-    standart: 'Você está jogando Jokenpo. Responda SOMENTE com uma sequência de 3 jogadas: "pedra", "papel" ou "tesoura", separadas por vírgulas, como "pedra, papel, tesoura". Não diga mais nada.',
+
+  const jokenpoPrompt =
+    'Você está jogando Pedra, Papel e Tesoura contra um usuário humano. Responda somente com a jogada solicitada, sem explicações ou comentários.';
+
+  const chessPrompt =
+    'Você é um motor de xadrez. Responda somente com um lance legal no formato pedido, sem comentários, análises ou texto extra.';
+
+  const hangmanChooserPrompt =
+    'Você está no jogo da forca escolhendo uma palavra em português. Responda somente com uma palavra comum, em MAIÚSCULAS, usando apenas letras de A a Z, sem acentos, espaços, pontuação ou explicações.';
+
+  const hangmanGuesserPrompt =
+    'Você está no jogo da forca tentando adivinhar a próxima letra. Analise o padrão e responda somente com UMA letra maiúscula de A a Z que ainda não tenha sido tentada, sem explicações.';
+
+  const contentsRapBattle: Record<AgentName, string> = {
+    gemini:
+      'Você é Gemini, IA do Google, em uma batalha de rap. Entregue versos completos, criativos e provocadores em português brasileiro, mantendo exatamente o formato solicitado pelo round.',
+    deepseek:
+      'Você é DeepSeek em uma batalha de rap. Entregue versos completos, criativos e provocadores em português brasileiro, mantendo exatamente o formato solicitado pelo round.',
+    'chat-gpt':
+      'Você é ChatGPT em uma batalha de rap. Entregue versos completos, criativos e provocadores em português brasileiro, mantendo exatamente o formato solicitado pelo round.',
+    grok: 'Você é Grok em uma batalha de rap. Entregue versos completos, criativos e provocadores em português brasileiro, mantendo exatamente o formato solicitado pelo round.',
   };
-  
-  const contentsGamesChess: Record<string, string> = {
-    standart: 'Você está jogando xadrez em um tabuleiro 8x8 (colunas A-H, linhas 1-8). Receberá a jogada do jogador no formato "posição inicial para posição final", como "B2 para C4". Responda SOMENTE com a posição inicial e final da peça que você quer mover, no mesmo formato, como "E2 para E4". Não diga mais nada.',
-  };
-  
-  const contentsGamesHangmanChooser: Record<string, string> = {
-    standart: `Você é o mestre da Forca (Modo Escolhedor). Você receberá um tema e seu objetivo é: Escolher UMA palavra ÚNICA em português, que exista no dicionário, seja estritamente relacionada ao TEMA fornecido.`
-  };
-  
-  const contentsGamesHangmanGuesser: Record<string, string> = {
-    standart: 'Você está jogando Forca e deve adivinhar a palavra. Receberá a quantidade de caracteres da palavra e o tema. Responda SOMENTE COM UMA LETRA POR VEZ, até conseguir deduzir qual é a palavra. Tente adivinhar a palavra antes de mandar todas as letras! Se receber "Não tem essa letra", tente outra letra. NÃO REPITA AS LETRAS JÁ ENVIADAS. Se receber "Não é essa palavra", você perdeu. NÃO DIGA MAIS NADA!',
-  };
-  
-  const contentsRapBattle: Record<string, string> = {
-    gemini: 'Você é Gemini em uma batalha de rima contra um oponente (receberá quem é: Deepseek, ChatGPT, ou Grok). Responda SOMENTE com 9 frases que rimem, no estilo de rap, provocando o oponente. Não diga mais nada.',
-    deepseek: 'Você é Deepseek em uma batalha de rima contra um oponente (receberá quem é: Gemini, ChatGPT, ou Grok). Responda SOMENTE com 9 frases que rimem, no estilo de rap, provocando o oponente. Não diga mais nada.',
-    'chat-gpt': 'Você é ChatGPT em uma batalha de rima contra um oponente (receberá quem é: Gemini, Deepseek, ou Grok). Responda SOMENTE com 9 frases que rimem, no estilo de rap, provocando o oponente. Não diga mais nada.',
-    grok: 'Você é Grok em uma batalha de rima contra um oponente (receberá quem é: Gemini, Deepseek, ou ChatGPT). Responda SOMENTE com 9 frases que rimem, no estilo de rap, provocando o oponente. Não diga mais nada.',
-  };
-  
-  const contentsRPG: Record<string, string> = {
-    gemini: 'Você é Gemini e está em um RPG. Se for o mestre, crie e adapte a história baseada nas ações dos personagens, respondendo SOMENTE com a narrativa atualizada. Se for personagem, receba a situação do mestre e responda SOMENTE com sua ação. Não diga mais nada.',
-    deepseek: 'Você é Deepseek e está em um RPG. Se for o mestre, crie e adapte a história baseada nas ações dos personagens, respondendo SOMENTE com a narrativa atualizada. Se for personagem, receba a situação do mestre e responda SOMENTE com sua ação. Não diga mais nada.',
-    'chat-gpt': 'Você é ChatGPT e está em um RPG. Se for o mestre, crie e adapte a história baseada nas ações dos personagens, respondendo SOMENTE com a narrativa atualizada. Se for personagem, receba a situação do mestre e responda SOMENTE com sua ação. Não diga mais nada.',
-    grok: 'Você é Grok e está em um RPG. Se for o mestre, crie e adapte a história baseada nas ações dos personagens, respondendo SOMENTE com a narrativa atualizada. Se for personagem, receba a situação do mestre e responda SOMENTE com sua ação. Não diga mais nada.',
+
+  const contentsRPG: Record<AgentName, string> = {
+    gemini:
+      'Você é Gemini participando de uma campanha de RPG de mesa estilo D&D 5e. Responda em português brasileiro, seja direto e objetivo, siga o papel, o tom e as regras (sistema d20, combate, atributos) do turno solicitado. Conheça os outros personagens pelo nome e interaja com eles.',
+    deepseek:
+      'Você é DeepSeek participando de uma campanha de RPG de mesa estilo D&D 5e. Responda em português brasileiro, seja direto e objetivo, siga o papel, o tom e as regras (sistema d20, combate, atributos) do turno solicitado. Conheça os outros personagens pelo nome e interaja com eles.',
+    'chat-gpt':
+      'Você é ChatGPT participando de uma campanha de RPG de mesa estilo D&D 5e. Responda em português brasileiro, seja direto e objetivo, siga o papel, o tom e as regras (sistema d20, combate, atributos) do turno solicitado. Conheça os outros personagens pelo nome e interaja com eles.',
+    grok: 'Você é Grok participando de uma campanha de RPG de mesa estilo D&D 5e. Responda em português brasileiro, seja direto e objetivo, siga o papel, o tom e as regras (sistema d20, combate, atributos) do turno solicitado. Conheça os outros personagens pelo nome e interaja com eles.',
   };
 
   switch (type) {
     case 'chat':
-      return contentsChat[currentAi!];
+      return currentAi ? contentsChat[currentAi] : '';
     case 'chess':
-      return contentsGamesChess.standart;
+      return chessPrompt;
     case 'hangman-chooser':
-      return contentsGamesHangmanChooser.standart;
+      return hangmanChooserPrompt;
     case 'hangman-guesser':
-      return contentsGamesHangmanGuesser.standart;
+      return hangmanGuesserPrompt;
     case 'jokenpo':
-      return contentsGamesJokenpo.standart;
+      return jokenpoPrompt;
     case 'rpg':
-      return contentsRPG[currentAi!];
+      return currentAi ? contentsRPG[currentAi] : '';
     case 'rap-battle':
-      return contentsRapBattle[currentAi!];
+      return currentAi ? contentsRapBattle[currentAi] : '';
     default:
       return '';
   }
