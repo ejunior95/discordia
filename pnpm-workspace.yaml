@@ -1,4 +1,6 @@
 allowBuilds:
+  '@swc/core': false
+  aws-sdk: false
   '@nestjs/core': false
   '@sentry-internal/node-cpu-profiler': true
-  '@swc/core': false
+  '@sentry/node-cpu-profiler': false
